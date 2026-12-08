@@ -2,8 +2,9 @@
 # Downloads: openpush-<arch>-<os>.tar.gz / .zip (see .github/package.sh).
 # The game files are not public, so only the type check and the builds run here; the regression
 # tests (tools/verify/run_all.py, run_driver.py) need the original game and run locally.
-# The release builds open SDL2 when the game starts, so building them needs no SDL2; the Windows
-# download comes with SDL2.dll from the official MinGW package.
+# The Linux and macOS builds open SDL2 when the game starts, so building them needs no SDL2. The
+# Windows build links SDL2 statically (from the official MinGW package) into openpush.exe, so the
+# download is a single file without SDL2.dll.
 name: Build
 
 on:
@@ -12,7 +13,7 @@ on:
 
 env:
   ZIG_VERSION: 0.17.1
-  SDL2_VERSION: 2.32.10 # SDL2.dll shipped with the Windows build
+  SDL2_VERSION: 2.32.10 # SDL2 linked into the Windows build
 
 jobs:
   # Type check, then the Linux (x86_64) and Windows (x86_64, cross-compiled) builds.
@@ -41,8 +42,11 @@ jobs:
       - name: Build x86_64-linux
         run: zig build release -Drelease-targets=x86_64-linux
 
-      - name: Build x86_64-windows
-        run: zig build release -Drelease-targets=x86_64-windows
+      - name: Build x86_64-windows (SDL2 linked in)
+        run: zig build release -Drelease-targets=x86_64-windows -Dsdl2-static="$RUNNER_TEMP/SDL2-${SDL2_VERSION}/x86_64-w64-mingw32"
+
+      - name: Check that openpush.exe does not need SDL2.dll
+        run: python3 .github/pe_imports.py zig-out/release/openpush-x86_64-windows.exe --forbid SDL2.dll
 
       - name: Smoke test
         run: |
@@ -50,7 +54,7 @@ jobs:
           zig-out-linked/bin/openpush --version
 
       - name: Package
-        run: SDL2_DLL="$RUNNER_TEMP/SDL2-${SDL2_VERSION}/x86_64-w64-mingw32/bin/SDL2.dll" sh .github/package.sh
+        run: sh .github/package.sh
       - uses: actions/upload-artifact@v4
         with:
           name: openpush-linux-windows

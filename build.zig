@@ -29,7 +29,10 @@
 //!   PATH may be the library's own folder or an SDL2 prefix / release package: lib,
 //!   lib64, bin, lib/x64 and x86_64-w64-mingw32/{lib,bin} below it are searched too.
 //!   -Dconsole=true keeps a console window on Windows (for log messages).
-//!   Release builds always open SDL2 at run time, so they need no SDL2 to build.
+//!   Release builds open SDL2 at run time, so they need no SDL2 to build; with
+//!   -Dsdl2-static the Windows release builds link it into the exe instead (one file,
+//!   no SDL2.dll), e.g. with the x86_64-w64-mingw32 folder of SDL2-devel-2.x.x-mingw.zip:
+//!     zig build release -Drelease-targets=x86_64-windows -Dsdl2-static=DIR
 const std = @import("std");
 const zon = @import("build.zig.zon");
 
@@ -78,8 +81,10 @@ const SdlConfig = struct {
         static,
     };
 
-    /// The configuration of release builds: SDL2 opened at run time.
-    fn forRelease(sdl: SdlConfig) SdlConfig {
+    /// The configuration of a release build: SDL2 opened at run time, except
+    /// that -Dsdl2-static links it into the Windows builds.
+    fn forRelease(sdl: SdlConfig, os: std.Target.Os.Tag) SdlConfig {
+        if (sdl.mode == .static and os == .windows) return sdl;
         return .{ .mode = .runtime, .path = "", .console = sdl.console };
     }
 };
@@ -163,7 +168,7 @@ pub fn build(b: *std.Build) void {
         }
         const rt = b.resolveTargetQuery(releaseQuery(name));
         const install_opts: std.Build.Step.InstallArtifact.Options = .{ .dest_dir = .{ .override = release_dir }, .pdb_dir = .disabled };
-        const g = addGame(b, rt, .ReleaseFast, sdl.forRelease(), b.fmt("openpush-{s}", .{name}), true);
+        const g = addGame(b, rt, .ReleaseFast, sdl.forRelease(rt.result.os.tag), b.fmt("openpush-{s}", .{name}), true);
         release.dependOn(&b.addInstallArtifact(g, install_opts).step);
     }
 }
