@@ -1,0 +1,33 @@
+# build output
+zig-out/
+.zig-cache/
+zig-cache/
+
+# prebuilt binaries (rebuild with `zig build`)
+bin/
+
+# IDE settings
+.idea/
+.vscode/
+*.iml
+
+# never commit the original game's data
+*.SCR
+*.BCX
+*.PLX
+*.PAL
+*.SPX
+*.ANX
+*.DLX
+*.PIX
+*.FLX
+*.DAX
+*.BIN
+*.BIX
+ANT.EXE
+
+# verification tool scratch files
+tools/verify/*.bin
+tools/verify/__pycache__/
+zig-out-linked/
+dist/

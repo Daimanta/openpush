@@ -1,0 +1,122 @@
+# Builds openpush on every push and pull request, and publishes a GitHub release for a tag v<version>.
+# Downloads: openpush-<arch>-<os>.tar.gz / .zip (see .github/package.sh).
+# The game files are not public, so only the type check and the builds run here; the regression
+# tests (tools/verify/run_all.py, run_driver.py) need the original game and run locally.
+# The release builds open SDL2 when the game starts, so building them needs no SDL2; the Windows
+# download comes with SDL2.dll from the official MinGW package.
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+
+env:
+  ZIG_VERSION: 0.17.1
+  SDL2_VERSION: 2.32.10 # SDL2.dll shipped with the Windows build
+
+jobs:
+  # Type check, then the Linux (x86_64) and Windows (x86_64, cross-compiled) builds.
+  linux-windows:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - name: Type check (all code, both ways of reaching SDL2)
+        run: zig build check
+
+      - name: Install SDL2 (Linux)
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
+
+      - name: Build linked against the system SDL2 (checks -Dsdl2-dynamic)
+        run: zig build -Dsdl2-dynamic=/usr/lib/x86_64-linux-gnu -p zig-out-linked
+
+      - name: Download SDL2 (Windows, MinGW)
+        run: |
+          curl -fsSL -o sdl2.zip "https://github.com/libsdl-org/SDL/releases/download/release-${SDL2_VERSION}/SDL2-devel-${SDL2_VERSION}-mingw.zip"
+          unzip -q sdl2.zip -d "$RUNNER_TEMP"
+
+      - name: Build x86_64-linux
+        run: zig build release -Drelease-targets=x86_64-linux
+
+      - name: Build x86_64-windows
+        run: zig build release -Drelease-targets=x86_64-windows
+
+      - name: Smoke test
+        run: |
+          zig-out/release/openpush-x86_64-linux --version
+          zig-out-linked/bin/openpush --version
+
+      - name: Package
+        run: SDL2_DLL="$RUNNER_TEMP/SDL2-${SDL2_VERSION}/x86_64-w64-mingw32/bin/SDL2.dll" sh .github/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openpush-linux-windows
+          path: dist/*
+
+  # aarch64 Linux, built natively on an ARM runner so the smoke test can run.
+  linux-arm:
+    runs-on: ubuntu-22.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - name: Build aarch64-linux
+        run: zig build release -Drelease-targets=aarch64-linux
+      - name: Smoke test
+        run: zig-out/release/openpush-aarch64-linux --version
+      - name: Package
+        run: sh .github/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openpush-linux-arm
+          path: dist/*
+
+  # aarch64 macOS (Apple silicon). The program needs SDL2 at run time (brew install sdl2);
+  # it also looks in Homebrew's folders.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - name: Build aarch64-macos
+        run: zig build release -Drelease-targets=aarch64-macos
+      - name: Smoke test
+        run: zig-out/release/openpush-aarch64-macos --version
+      - name: Package
+        run: sh .github/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openpush-macos
+          path: dist/*
+
+  # A tag v<version> (matching .version in build.zig.zon) publishes the builds as a GitHub release.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux-windows, linux-arm, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag against build.zig.zon
+        run: |
+          version=$(sed -n 's/^ *\.version = "\(.*\)",/\1/p' build.zig.zon)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match .version = \"$version\" in build.zig.zon"; exit 1
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
