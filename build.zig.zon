@@ -2,7 +2,7 @@
     // OpenPush: a Zig source port of the 1992 DOS puzzle game Pushover.
     .name = .openpush,
     .fingerprint = 0x80c423e880d3310e,
-    .version = "0.1.0",
+    .version = "0.1.1",
     .minimum_zig_version = "0.17.0",
     .dependencies = .{},
     .paths = .{ "build.zig", "build.zig.zon", "src", "tools", "README.md" },
