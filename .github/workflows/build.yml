@@ -8,9 +8,7 @@ name: Build
 
 on:
   push:
-    branches: ["**"]
     tags: ["v*"]
-  pull_request:
 
 env:
   ZIG_VERSION: 0.17.1
